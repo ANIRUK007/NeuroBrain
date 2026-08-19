@@ -1,0 +1,22 @@
+# Streamlit base theme.
+#
+# Without this the app boots on Streamlit's default light theme and flashes
+# white before the injected stylesheet lands. These values mirror
+# src/output/theme.py so the very first paint is already the right colour.
+
+[theme]
+base                = "dark"
+primaryColor        = "#FFC24B"
+backgroundColor     = "#0B1016"
+secondaryBackgroundColor = "#121A24"
+textColor           = "#DDE6F0"
+font                = "sans serif"
+
+[server]
+headless            = true
+enableCORS          = false
+enableXsrfProtection = true
+maxUploadSize       = 200
+
+[browser]
+gatherUsageStats    = false

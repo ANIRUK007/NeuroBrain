@@ -1,0 +1,24 @@
+# Secrets — never commit. Use .env.example as the template.
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv
+venv/
+.Python
+
+# Streamlit
+.streamlit/secrets.toml
+
+# Tooling
+.pytest_cache/
+.ipynb_checkpoints/
+.DS_Store
+
+# Large artifacts that can be regenerated
+models/checkpoints/
+data/raw/zenodo/

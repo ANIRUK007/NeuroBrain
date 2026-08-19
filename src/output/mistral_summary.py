@@ -1,20 +1,39 @@
 """
 src/output/mistral_summary.py
 ══════════════════════════════════════════════════════════════
-Uses Mistral AI (mistral-small-latest) to generate a
-personalised improvement summary based on the 6 brain scores.
+Mistral-backed improvement summary for the 6 brain region scores.
 
-Mistral SDK v2 syntax:
-  from mistralai import Mistral
-  with Mistral(api_key=...) as client:
-      res = client.chat.complete(model=..., messages=[...])
-      text = res.choices[0].message.content
+This module is deliberately loud about *why* it did or did not reach
+the API. The previous version wrapped everything in a bare
+`except Exception` and reported "Mistral unavailable", which made three
+completely different failures look identical:
+
+  1. the `mistralai` package not being installed at all
+  2. SDK v2 moving the client   (`mistralai` → `mistralai.client`)
+  3. `.env` never being loaded, so MISTRAL_API_KEY was empty
+  4. an actually expired / revoked key (401)
+
+`generate_summary()` returns `(text, meta)` where `meta` carries the
+diagnosis, so the UI can show exactly which of those happened.
+
+SDK compatibility
+─────────────────
+  v1.x :  from mistralai import Mistral
+  v2.x :  from mistralai.client import Mistral
+Both expose `client.chat.complete(model=..., messages=[...])`.
 """
 
+from __future__ import annotations
+
 import os
+import time
 from pathlib import Path
 
-MISTRAL_MODEL = "mistral-small-latest"
+ROOT = Path(__file__).resolve().parents[2]
+
+# Primary model, then fallbacks if a model id has been retired.
+MISTRAL_MODEL     = "mistral-small-latest"
+MISTRAL_FALLBACKS = ["mistral-medium-latest", "ministral-8b-latest"]
 
 REGION_LABELS = {
     "dmn"         : "Creativity / Novelty (DMN)",
@@ -35,82 +54,223 @@ MODALITY_TIPS = {
 }
 
 
-def generate_summary(scores: dict, idea_text: str = "") -> str:
-    """
-    Generate improvement suggestions using Mistral.
+# ════════════════════════════════════════════════════════════
+# ENV + SDK RESOLUTION
+# ════════════════════════════════════════════════════════════
 
-    Parameters
-    ----------
-    scores    : dict with keys dmn, ecn, san, striatum, hippocampus, basal (0-100)
-    idea_text : optional — the original idea text for context
+def load_env() -> bool:
+    """
+    Load `.env` from the project root if python-dotenv is available.
+
+    Streamlit does not do this automatically, which is why the API key
+    silently resolved to "" when the app was run outside Docker.
+    Returns True if a .env file was found and loaded.
+    """
+    env_path = ROOT / ".env"
+    if not env_path.exists():
+        return False
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(env_path, override=False)
+        return True
+    except ImportError:
+        # Minimal fallback parser so a missing dotenv never costs us the key.
+        for raw in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+        return True
+
+
+def resolve_sdk():
+    """
+    Import the Mistral client across SDK major versions.
+
+    Returns (MistralClass, import_path) or raises ImportError with a
+    message that names the actual remedy.
+    """
+    try:                                    # SDK v1.x
+        from mistralai import Mistral       # type: ignore
+        return Mistral, "mistralai"
+    except ImportError:
+        pass
+    try:                                    # SDK v2.x
+        from mistralai.client import Mistral  # type: ignore
+        return Mistral, "mistralai.client"
+    except ImportError as exc:
+        raise ImportError(
+            "mistralai SDK not importable from either `mistralai` (v1) or "
+            "`mistralai.client` (v2). Install it with: "
+            "pip install 'mistralai>=1.0.0'"
+        ) from exc
+
+
+def api_key() -> str:
+    load_env()
+    return os.getenv("MISTRAL_API_KEY", "").strip()
+
+
+def _classify(exc: Exception) -> str:
+    """Turn an SDK exception into a human diagnosis."""
+    text   = str(exc)
+    status = getattr(exc, "status_code", None)
+    if status == 401 or "401" in text or "Unauthorized" in text:
+        return ("API key rejected (401) — the key is expired, revoked, or "
+                "wrong. Generate a new one at console.mistral.ai and update "
+                "MISTRAL_API_KEY in .env")
+    if status == 429 or "429" in text or "rate limit" in text.lower():
+        return "Rate limited (429) — too many requests, or free-tier quota exhausted"
+    if status == 402 or "insufficient" in text.lower() or "quota" in text.lower():
+        return "Billing / quota problem (402) — add credit at console.mistral.ai"
+    if status == 404 or "model" in text.lower() and "not found" in text.lower():
+        return "Model id not found (404) — it may have been retired"
+    if "ConnectError" in type(exc).__name__ or "timeout" in text.lower():
+        return "Network error — could not reach api.mistral.ai"
+    return f"{type(exc).__name__}: {text}"
+
+
+# ════════════════════════════════════════════════════════════
+# MAIN ENTRY
+# ════════════════════════════════════════════════════════════
+
+def generate_summary(scores: dict, idea_text: str = "",
+                     model: str | None = None) -> tuple[str, dict]:
+    """
+    Generate improvement suggestions.
 
     Returns
     -------
-    str — Mistral-generated improvement summary
+    (text, meta) where meta contains:
+        status     : "active" | "fallback"
+        source     : "mistral" | "rule-based"
+        model      : model id actually used (if any)
+        sdk_path   : which import path resolved
+        reason     : why the fallback happened (empty when status=="active")
+        latency_ms : round-trip time
+        tokens     : {"prompt", "completion", "total"} when available
     """
-    api_key = os.getenv("MISTRAL_API_KEY", "").strip()
-    if not api_key:
-        return _fallback_summary(scores)
+    meta: dict = {
+        "status": "fallback", "source": "rule-based", "model": None,
+        "sdk_path": None, "reason": "", "latency_ms": 0.0, "tokens": {},
+        "key_present": False, "env_loaded": False,
+    }
 
-    # Build score table for prompt
+    meta["env_loaded"] = load_env()
+    key = api_key()
+    meta["key_present"] = bool(key)
+
+    if not key:
+        meta["reason"] = (
+            "MISTRAL_API_KEY is empty. Add it to .env in the project root "
+            "(get one at console.mistral.ai)."
+        )
+        return _fallback_summary(scores), meta
+
+    try:
+        MistralClass, sdk_path = resolve_sdk()
+        meta["sdk_path"] = sdk_path
+    except ImportError as exc:
+        meta["reason"] = str(exc)
+        return _fallback_summary(scores), meta
+
+    prompt   = build_prompt(scores, idea_text)
+    attempts = [model or MISTRAL_MODEL] + [
+        m for m in MISTRAL_FALLBACKS if m != (model or MISTRAL_MODEL)
+    ]
+
+    last_reason = ""
+    for candidate in attempts:
+        t0 = time.perf_counter()
+        try:
+            with MistralClass(api_key=key) as client:
+                res = client.chat.complete(
+                    model=candidate,
+                    messages=[{"role": "user", "content": prompt}],
+                )
+            meta["latency_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+            meta["model"]      = candidate
+            meta["status"]     = "active"
+            meta["source"]     = "mistral"
+            usage = getattr(res, "usage", None)
+            if usage is not None:
+                meta["tokens"] = {
+                    "prompt"    : getattr(usage, "prompt_tokens", None),
+                    "completion": getattr(usage, "completion_tokens", None),
+                    "total"     : getattr(usage, "total_tokens", None),
+                }
+            if candidate != attempts[0]:
+                meta["reason"] = (f"primary model {attempts[0]} unavailable, "
+                                  f"used {candidate}")
+            return res.choices[0].message.content.strip(), meta
+        except Exception as exc:                        # noqa: BLE001
+            last_reason = _classify(exc)
+            # An auth/quota problem will not be fixed by another model id.
+            if last_reason.startswith(("API key rejected", "Billing", "Rate limited")):
+                break
+
+    meta["reason"] = last_reason
+    return _fallback_summary(scores), meta
+
+
+def build_prompt(scores: dict, idea_text: str = "") -> str:
     score_lines = "\n".join(
         f"  - {REGION_LABELS[k]}: {scores.get(k, 0):.1f}/100"
         for k in REGION_LABELS
     )
-
-    weakest = min(
-        [k for k in scores if k != "basal"],
-        key=lambda k: scores.get(k, 0)
-    )
-
-    prompt = f"""You are a neuroscience-inspired idea coach.
+    weakest = weakest_region(scores)
+    return f"""You are a neuroscience-inspired idea coach.
 A user submitted an idea and received these brain activation scores (0-100):
 
 {score_lines}
 
-{"Idea: " + idea_text if idea_text else ""}
+{"Idea: " + idea_text[:800] if idea_text else ""}
 
-The weakest region is: {REGION_LABELS[weakest]} ({scores.get(weakest,0):.1f}/100)
+The weakest region is: {REGION_LABELS[weakest]} ({scores.get(weakest, 0):.1f}/100)
 Note: For Basal Ganglia, a LOW score is good (means the idea is original).
 
-Give 3 short, specific, actionable improvement suggestions.
+Give exactly 3 short, specific, actionable improvement suggestions.
 Focus on the weakest scoring region first.
-Be direct and practical. No fluff. Use plain language."""
+Format as a numbered list. Be direct and practical. No fluff."""
 
-    try:
-        from mistralai import Mistral
-        with Mistral(api_key=api_key) as client:
-            res = client.chat.complete(
-                model=MISTRAL_MODEL,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            return res.choices[0].message.content.strip()
-    except Exception as e:
-        return f"[Mistral unavailable: {e}]\n\n" + _fallback_summary(scores)
+
+def weakest_region(scores: dict) -> str:
+    """Weakest region, excluding basal (where low is good)."""
+    candidates = [k for k in REGION_LABELS if k != "basal"]
+    return min(candidates, key=lambda k: scores.get(k, 0))
 
 
 def _fallback_summary(scores: dict) -> str:
-    """Rule-based fallback when Mistral API is not available."""
-    sorted_regions = sorted(
+    """Rule-based suggestions — always available, no network needed."""
+    ordered = sorted(
         [k for k in REGION_LABELS if k != "basal"],
-        key=lambda k: scores.get(k, 0)
+        key=lambda k: scores.get(k, 0),
     )
-    weakest = sorted_regions[:2]
-    lines = ["Improvement suggestions (rule-based):"]
-    for w in weakest:
-        lines.append(f"\n• {REGION_LABELS[w]} ({scores.get(w,0):.1f}/100)")
-        lines.append(f"  → {MODALITY_TIPS[w]}")
+    lines = ["**Improvement suggestions (rule-based)**", ""]
+    for i, w in enumerate(ordered[:3], start=1):
+        lines.append(f"{i}. **{REGION_LABELS[w]}** — {scores.get(w, 0):.1f}/100  ")
+        lines.append(f"   {MODALITY_TIPS[w]}")
     if scores.get("basal", 0) > 70:
-        lines.append(f"\n• {REGION_LABELS['basal']} is high — your idea may be too similar to existing ones.")
-        lines.append(f"  → {MODALITY_TIPS['basal']}")
+        lines.append("")
+        lines.append(f"⚠ **{REGION_LABELS['basal']}** is high "
+                     f"({scores.get('basal', 0):.1f}/100) — {MODALITY_TIPS['basal']}")
     return "\n".join(lines)
 
 
-# ── Quick test ──────────────────────────────────────────────
+# ── Quick self-test / diagnosis ─────────────────────────────────────
+
 if __name__ == "__main__":
     test_scores = {
         "dmn": 87, "ecn": 74, "san": 81,
         "striatum": 78, "hippocampus": 72, "basal": 22,
     }
-    test_idea = "An ML system that mimics brain networks to grade idea virality"
-    print(generate_summary(test_scores, test_idea))
+    text, meta = generate_summary(
+        test_scores,
+        "An ML system that mimics brain networks to grade idea virality",
+    )
+    print("\n── Mistral diagnosis ─────────────────────────────")
+    for k, v in meta.items():
+        print(f"  {k:<12}: {v}")
+    print("\n── Summary ───────────────────────────────────────")
+    print(text)
