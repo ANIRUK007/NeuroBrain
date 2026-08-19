@@ -290,57 +290,8 @@ def stylesheet() -> str:
   font-variant-numeric: tabular-nums; line-height: 1.1;
 }}
 
-/* ── Signal chain (the pipeline activation report) ──────── */
-.chain {{
-  display: flex; align-items: stretch; gap: 0;
-  overflow-x: auto; padding: .2rem 0 .4rem;
-}}
-.chain-node {{
-  position: relative; flex: 1 1 0; min-width: 128px;
-  padding: .85rem .9rem .8rem;
-  background: var(--panel); border: 1px solid var(--rule);
-  border-right: none;
-}}
-.chain-node:last-child {{ border-right: 1px solid var(--rule); }}
-.chain-node::after {{
-  content: ""; position: absolute; right: -5px; top: 50%;
-  width: 9px; height: 9px; margin-top: -4.5px;
-  border-right: 1px solid var(--rule-hi);
-  border-bottom: 1px solid var(--rule-hi);
-  transform: rotate(-45deg);
-  background: var(--void); z-index: 2;
-}}
-.chain-node:last-child::after {{ display: none; }}
-.chain-k {{
-  font-family: var(--cond); font-size: .6rem; font-weight: 700;
-  letter-spacing: .18em; text-transform: uppercase; color: var(--ink-mut);
-  margin-bottom: .45rem;
-}}
-.chain-lamps {{ display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: .5rem; }}
-.lamp {{
-  width: 9px; height: 9px; border-radius: 50%;
-  border: 1px solid rgba(0,0,0,.5); flex: none;
-}}
-.chain-n {{
-  font-family: var(--mono); font-size: .7rem; color: var(--ink-dim);
-  font-variant-numeric: tabular-nums;
-}}
-
-/* ── Stage cards ────────────────────────────────────────── */
-.stage {{
-  display: grid; grid-template-columns: 14px 1fr auto;
-  gap: .8rem; align-items: start;
-  padding: .7rem .9rem;
-  border: 1px solid var(--rule); border-radius: 3px;
-  background: var(--panel); margin-bottom: .4rem;
-}}
-.stage.child {{ margin-left: 1.6rem; background: var(--panel-2); }}
-.stage-dot {{ width: 9px; height: 9px; border-radius: 50%; margin-top: .3rem; }}
-.stage-name {{
-  font-family: var(--cond); font-size: .92rem; font-weight: 600;
-  letter-spacing: .05em; text-transform: uppercase; color: var(--ink);
-}}
-.stage-desc {{ font-size: .76rem; color: var(--ink-mut); margin-top: .12rem; }}
+/* Reason line under a degraded result — e.g. the fallback notice in
+   the improvement tab when Mistral didn't respond. */
 .stage-reason {{
   font-size: .76rem; color: var(--ink-dim); margin-top: .4rem;
   padding-left: .65rem; border-left: 2px solid var(--rule-hi);
@@ -348,44 +299,35 @@ def stylesheet() -> str:
 }}
 .stage-reason.warn {{ border-left-color: var(--amber); color: #E9C77E; }}
 .stage-reason.err  {{ border-left-color: var(--crim);  color: #F0A79F; }}
-.stage-right {{ text-align: right; }}
-.stage-status {{
-  font-family: var(--cond); font-size: .6rem; font-weight: 700;
-  letter-spacing: .16em; text-transform: uppercase;
-}}
-.stage-ms {{
-  font-family: var(--mono); font-size: .68rem; color: var(--ink-mut);
-  font-variant-numeric: tabular-nums; margin-top: .15rem;
-}}
-.kv {{
-  display: flex; flex-wrap: wrap; gap: .3rem .45rem; margin-top: .55rem;
-}}
-.kv span {{
-  font-family: var(--mono); font-size: .67rem;
-  background: #0A1119; border: 1px solid var(--rule);
-  border-radius: 2px; padding: .13rem .4rem; color: var(--ink-dim);
-}}
-.kv span b {{ color: var(--ink); font-weight: 500; }}
 
-/* ── Benchmarks ─────────────────────────────────────────── */
-.bench {{
-  display: grid; grid-template-columns: 1fr auto;
-  gap: .3rem 1rem; align-items: center;
-  padding: .62rem .8rem; border: 1px solid var(--rule);
-  border-radius: 3px; background: var(--panel); margin-bottom: .4rem;
+/* ── Score contribution bars ─────────────────────────────── */
+.contrib {{ border-top: 1px solid var(--rule); }}
+.contrib-row {{
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(72px,140px) 70px;
+  align-items: center; gap: .7rem;
+  padding: .55rem .1rem;
+  border-bottom: 1px solid var(--rule);
 }}
-.bench-name {{ font-size: .86rem; font-weight: 500; color: var(--ink); }}
-.bench-tag  {{ font-size: .71rem; color: var(--ink-mut); grid-column: 1; }}
-.bench-sim  {{
-  font-family: var(--mono); font-size: 1.05rem; text-align: right;
-  grid-row: 1 / span 2; align-self: center;
-  font-variant-numeric: tabular-nums;
+.contrib-label {{ font-size: .84rem; color: var(--ink); }}
+.contrib-note {{ font-size: .7rem; color: var(--cyan); margin-left: .4rem; }}
+.contrib-bar {{
+  height: 8px; background: #0A1119;
+  border: 1px solid var(--rule); border-radius: 1px; overflow: hidden;
 }}
-.bench-sim s {{ display:block; font-size:.58rem; color: var(--ink-mut);
-  text-decoration:none; font-family: var(--cond); letter-spacing:.14em; }}
-.bench-out {{
-  font-family: var(--mono); font-size: .68rem; grid-column: 1;
+.contrib-bar i {{ display: block; height: 100%; border-radius: 0; }}
+.contrib-pts {{
+  font-family: var(--mono); font-size: .92rem; font-weight: 500;
+  text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;
 }}
+.contrib-pts s {{ font-size: .6rem; color: var(--ink-mut); text-decoration: none; }}
+
+/* ── Empty state ──────────────────────────────────────────── */
+.empty-state {{
+  padding: 1.1rem 1.3rem; margin-top: .3rem;
+}}
+.empty-state .prose {{ color: var(--ink-dim); }}
+.empty-state strong {{ color: var(--ink); }}
 
 /* ── Prose blocks ───────────────────────────────────────── */
 .prose {{
@@ -560,9 +502,22 @@ hr {{ border-color: var(--rule); }}
 @media (max-width: 820px) {{
   .block-container {{ padding: 1rem 1rem 3rem; }}
   .masthead h1 {{ font-size: 1.6rem; }}
+  .masthead .sub {{ font-size: .68rem; }}
   .rrow {{ grid-template-columns: 44px 1fr 62px; }}
   .rrow .rbar {{ display: none; }}
-  .chain-node {{ min-width: 108px; }}
+
+  .strip-cell {{ min-width: 44%; flex: 1 1 44%; }}
+
+  .grade-mark {{ font-size: 2.8rem; }}
+  .grade-meta .v {{ font-size: 1.25rem; }}
+
+  .contrib-row {{ grid-template-columns: minmax(0,1fr) 84px 56px; gap: .5rem; }}
+  .contrib-label {{ font-size: .78rem; }}
+  .contrib-note {{ display: block; margin-left: 0; }}
+
+  /* The weighting table stays available in an expander but drops to a
+     tighter type scale so four numeric columns fit without scrolling. */
+  .math th, .math td {{ padding: .3rem .35rem; font-size: .7rem; }}
 }}
 </style>
 """

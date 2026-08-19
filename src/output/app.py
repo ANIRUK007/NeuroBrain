@@ -117,9 +117,7 @@ def eyebrow(text: str) -> None:
 
 
 def status_strip(result: dict) -> None:
-    trace  = result["trace"]
-    meta   = result.get("summary_meta", {})
-    mods   = result.get("modalities", [])
+    mods = result.get("modalities", [])
 
     cells = [
         ("Grade",       result["grade"]),
@@ -127,8 +125,6 @@ def status_strip(result: dict) -> None:
         ("Inputs",      " · ".join(mods) or "none"),
         ("Weakest",     REGION_LABELS[result["weakest"]]),
         ("Strongest",   REGION_LABELS[result["strongest"]]),
-        ("Summary by",  meta.get("source", "—")),
-        ("Run time",    f"{trace.total_ms() / 1000:.1f}s"),
     ]
     markup = '<div class="strip">'
     for k, v in cells:
@@ -184,25 +180,50 @@ def grade_block(result: dict) -> None:
 </div>""")
 
 
-def score_math(result: dict) -> None:
+def score_contribution(result: dict) -> None:
+    """
+    What actually drove the grade — as a ranked list of contributions,
+    not a formula. The literal weights are one click away for anyone who
+    wants them, but they aren't the headline: a coach doesn't open with
+    the rubric, they open with what to fix.
+    """
+    terms   = sorted(result.get("overall_terms", []),
+                     key=lambda t: t["points"], reverse=True)
+    max_pts = max((t["points"] for t in terms), default=1) or 1
+
     rows = ""
-    for t in result.get("overall_terms", []):
-        note  = " <s style='color:var(--cyan)'>inverted</s>" if t["inverted"] else ""
+    for t in terms:
         color = region_text_color(t["region"], t["score"])
-        rows += (
-            f"<tr><td>{t['label']}{note}</td>"
-            f"<td style='color:{color}'>{t['used_value']:.1f}</td>"
-            f"<td>× {t['weight']:.2f}</td>"
-            f"<td style='color:var(--ink)'>{t['points']:.2f}</td></tr>"
-        )
-    rows += (f"<tr class='total'><td>Overall</td><td></td><td></td>"
-             f"<td>{result['overall']:.1f}</td></tr>")
-    html(
-        f'<table class="math"><thead><tr><th>Region</th><th>Value used</th>'
-        f'<th>Weight</th><th>Points</th></tr></thead>'
-        f'<tbody>{rows}</tbody></table>')
-    st.caption("Repetitiveness is inverted before weighting — a low score "
-               "adds points, because an unoriginal idea should not be rewarded.")
+        pct   = max(4, t["points"] / max_pts * 100)
+        note  = " (low is good)" if t["inverted"] else ""
+        rows += f"""
+<div class="contrib-row">
+  <div class="contrib-label">{t['label']}<span class="contrib-note">{note}</span></div>
+  <div class="contrib-bar"><i style="width:{pct:.0f}%;background:{color}"></i></div>
+  <div class="contrib-pts" style="color:{color}">{t['points']:.1f}<s>pts</s></div>
+</div>"""
+    html(f'<div class="contrib">{rows}</div>')
+
+    with st.expander("Show the exact weighting"):
+        rows = ""
+        for t in result.get("overall_terms", []):
+            note  = " <s style='color:var(--cyan)'>inverted</s>" if t["inverted"] else ""
+            color = region_text_color(t["region"], t["score"])
+            rows += (
+                f"<tr><td>{t['label']}{note}</td>"
+                f"<td style='color:{color}'>{t['used_value']:.1f}</td>"
+                f"<td>× {t['weight']:.2f}</td>"
+                f"<td style='color:var(--ink)'>{t['points']:.2f}</td></tr>"
+            )
+        rows += (f"<tr class='total'><td>Overall</td><td></td><td></td>"
+                 f"<td>{result['overall']:.1f}</td></tr>")
+        html(
+            f'<table class="math"><thead><tr><th>Region</th><th>Value used</th>'
+            f'<th>Weight</th><th>Points</th></tr></thead>'
+            f'<tbody>{rows}</tbody></table>')
+        st.caption("Repetitiveness is inverted before weighting — a low "
+                   "score adds points, because an unoriginal idea "
+                   "shouldn't be rewarded.")
 
 
 def modality_contributions(result: dict) -> None:
@@ -272,9 +293,30 @@ DEFAULT_OPTS = {
 }
 
 
+def reset_form() -> None:
+    """
+    Clear the idea, uploads and result so the tool is ready to run again.
+
+    idea_text can't be written directly here: by the time this runs (a
+    button click, handled after the text_area above it already drew in
+    this same script pass) Streamlit forbids mutating a widget-bound
+    session_state key. `_clear_idea` defers that clear to the top of the
+    next run, before the text_area is instantiated.
+    """
+    st.session_state["_clear_idea"] = True
+    st.session_state["result"] = None
+    # File uploaders have no clear() call — remounting under a new key
+    # is the only way to drop a previously selected file.
+    st.session_state["uploader_epoch"] = st.session_state.get("uploader_epoch", 0) + 1
+
+
 def main() -> None:
     st.session_state.setdefault("idea_text", "")
     st.session_state.setdefault("result", None)
+    st.session_state.setdefault("uploader_epoch", 0)
+    if st.session_state.pop("_clear_idea", False):
+        st.session_state["idea_text"] = ""
+    epoch = st.session_state["uploader_epoch"]
 
     opts = DEFAULT_OPTS
 
@@ -304,17 +346,43 @@ def main() -> None:
         eyebrow("Optional inputs")
         audio_file = st.file_uploader(
             "Voice pitch", type=["wav", "mp3", "m4a", "ogg", "flac"],
-            help="Adds the audio encoder — pitch, energy, tempo, prosody.")
+            help="Adds the audio encoder — pitch, energy, tempo, prosody.",
+            key=f"audio_{epoch}")
         video_file = st.file_uploader(
             "Demo video", type=["mp4", "avi", "mov", "mkv", "webm"],
-            help="Adds the video encoder — brightness, motion, scene cuts.")
+            help="Adds the video encoder — brightness, motion, scene cuts.",
+            key=f"video_{epoch}")
 
     html("<div style='height:.7rem'></div>")
-    run = st.button("Analyse idea", type="primary", use_container_width=True,
-                    disabled=not idea_text.strip())
+
+    if st.session_state["result"] is not None:
+        col_run, col_reset = st.columns([3, 1], gap="medium")
+        with col_run:
+            run = st.button("Re-analyse", use_container_width=True,
+                            disabled=not idea_text.strip())
+        with col_reset:
+            if st.button("New idea", use_container_width=True):
+                reset_form()
+                st.rerun()
+    else:
+        run = st.button("Analyse idea", type="primary", use_container_width=True,
+                        disabled=not idea_text.strip())
 
     if not idea_text.strip() and st.session_state["result"] is None:
-        st.info("Enter an idea above to start.")
+        html("""
+<div class="panel empty-state">
+  <div class="prose">
+    <strong>See what an idea actually communicates before you pitch it.</strong>
+    Describe it above and this reads it the way an audience does —
+    across novelty, logic, emotional pull, desire, memorability and
+    originality — and tells you the one thing most worth fixing first.
+  </div>
+  <ul class="prose">
+    <li>A grade and a region-by-region breakdown, not a single vague score</li>
+    <li>The weakest spot named specifically, so you know where to spend your next edit</li>
+    <li>Rewrite suggestions tied to that weak spot, not generic advice</li>
+  </ul>
+</div>""")
         return
 
     # ── Run ──────────────────────────────────────────────────
@@ -334,7 +402,7 @@ def main() -> None:
             else:
                 video_path = tmp.name
 
-        status = st.status("Starting pipeline…", expanded=True)
+        status = st.status("Reading your idea…", expanded=True)
         try:
             result = analyse(
                 idea_text,
@@ -347,16 +415,21 @@ def main() -> None:
                 progress     = lambda m: status.write(m),
             )
         except Exception as exc:                        # noqa: BLE001
-            status.update(label="Pipeline failed", state="error")
-            st.error(f"The run could not finish: {exc}")
+            status.update(label="Couldn't finish the analysis", state="error")
+            st.error(f"Something went wrong partway through: {exc}")
             return
         finally:
             for p in tmp_paths:
                 Path(p).unlink(missing_ok=True)
 
-        status.update(label="Pipeline finished", state="complete",
+        status.update(label="Analysis complete", state="complete",
                       expanded=False)
         st.session_state["result"] = result
+        # Without this, the CTA row above (already drawn earlier in this
+        # same run, before `result` existed) would keep reading "Analyse
+        # idea" instead of flipping to "Re-analyse" / "New idea" until
+        # the user's next unrelated interaction.
+        st.rerun()
 
     result = st.session_state["result"]
     if result is None:
@@ -380,13 +453,18 @@ def main() -> None:
     tab_score, tab_sum = st.tabs(["Score breakdown", "How to improve"])
 
     with tab_score:
-        c1, c2 = st.columns([1, 1], gap="large")
-        with c1:
-            eyebrow("How the overall score was built")
-            score_math(result)
-        with c2:
-            eyebrow("What each input contributed")
-            modality_contributions(result)
+        mods = result.get("modalities", [])
+        if len(mods) > 1:
+            c1, c2 = st.columns([1, 1], gap="large")
+            with c1:
+                eyebrow("What drove the grade")
+                score_contribution(result)
+            with c2:
+                eyebrow("What each input contributed")
+                modality_contributions(result)
+        else:
+            eyebrow("What drove the grade")
+            score_contribution(result)
         html("<div style='height:1rem'></div>")
         eyebrow("Reading")
         html(f'<div class="prose">{result["interpretation"]}</div>')

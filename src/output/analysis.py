@@ -503,16 +503,16 @@ def analyse(idea_text: str,
 
     trace = PipelineTrace()
 
-    tick("Probing environment…")
+    tick("Getting ready…")
     device = _probe_environment(trace)
 
-    tick("Running text encoder…")
+    tick("Reading what you wrote…")
     text_s = _run_text_encoder(trace, idea_text)
 
-    tick("Running audio encoder…")
+    tick("Checking your audio…")
     audio_s = _run_audio_encoder(trace, audio_path, use_wav2vec2, device)
 
-    tick("Running video encoder…")
+    tick("Checking your video…")
     video_s = _run_video_encoder(trace, video_path, use_clip, device)
 
     if text_s is None and audio_s is None and video_s is None:
@@ -521,16 +521,16 @@ def analyse(idea_text: str,
             "activation report for the encoder that failed."
         )
 
-    tick("Fusing modalities…")
+    tick("Combining your inputs…")
     fused = _run_fusion(trace, text_s, audio_s, video_s)
 
-    tick("Checking bridge model…")
+    tick("Refining the score…")
     _probe_bridge_model(trace, use_bridge)
 
-    tick("Scoring brain regions…")
+    tick("Scoring your idea…")
     result = _run_scorer(trace, fused)
 
-    tick("Writing improvement summary…")
+    tick("Writing your feedback…")
     summary, summary_meta = _run_summary(trace, result, idea_text, use_mistral)
 
     result.update({
