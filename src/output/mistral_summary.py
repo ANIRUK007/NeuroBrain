@@ -109,7 +109,19 @@ def resolve_sdk():
 
 def api_key() -> str:
     load_env()
-    return os.getenv("MISTRAL_API_KEY", "").strip()
+    key = os.getenv("MISTRAL_API_KEY", "").strip()
+    if key:
+        return key
+    # Streamlit Community Cloud has no .env file — secrets are set through
+    # its Secrets manager and only surface via st.secrets, not os.environ.
+    try:
+        import streamlit as st
+        key = str(st.secrets.get("MISTRAL_API_KEY", "")).strip()
+        if key:
+            os.environ["MISTRAL_API_KEY"] = key
+    except Exception:
+        pass
+    return key
 
 
 def _classify(exc: Exception) -> str:

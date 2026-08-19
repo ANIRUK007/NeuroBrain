@@ -3,8 +3,14 @@
 #
 #  CPU by default. The previous pin (torch==2.1.0+cu118 with the CUDA
 #  extra-index) could not install on any CPU-only host, which ruled out
-#  Streamlit Cloud, Render, Fly and Hugging Face Spaces. The stock PyPI
-#  torch wheel runs fine on CPU and on CUDA hosts alike.
+#  Streamlit Cloud, Render, Fly and Hugging Face Spaces.
+#
+#  On Linux (Streamlit Cloud, Fly, Render, Docker) the plain PyPI `torch`
+#  wheel bundles CUDA libraries (~700MB+) that go unused on a CPU host
+#  and blow past free-tier build/storage limits, so Linux gets the small
+#  +cpu build from PyTorch's own index instead. macOS/Windows wheels on
+#  PyPI don't carry that bloat and don't publish a +cpu variant at all,
+#  so they keep the plain pin — the marker below picks the right one.
 #
 #  For an explicit CUDA 11.8 build instead:
 #    pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu118
@@ -12,8 +18,11 @@
 #  Versions below are the ones this app was tested against.
 # ══════════════════════════════════════════════
 
+--extra-index-url https://download.pytorch.org/whl/cpu
+
 # ── Core numerics ────────────────────────────────────────────
-torch==2.13.0
+torch==2.13.0+cpu ; sys_platform == "linux"
+torch==2.13.0 ; sys_platform != "linux"
 numpy==2.5.2
 pandas==3.0.5
 scipy==1.18.0
