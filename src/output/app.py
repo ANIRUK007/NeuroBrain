@@ -4,12 +4,9 @@ src/output/app.py
 Neuro Idea Grader — acquisition console.
 
 Submit an idea as text, audio or video; the app runs the encoder →
-fusion → scoring → summary pipeline and reports two things side by
-side:
-
-  1. the activation readout — which of the 6 brain regions the idea lit
-  2. the pipeline report    — which parts of the system actually ran,
-                              which were skipped, and why
+fusion → scoring → summary pipeline and shows the activation readout —
+which of the 6 brain regions the idea lit — plus how the score was
+built and where to put the work next.
 
 Run locally:
     streamlit run src/output/app.py
@@ -20,10 +17,8 @@ Run in Docker:
 
 from __future__ import annotations
 
-import json
 import sys
 import tempfile
-from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,9 +36,7 @@ st.set_page_config(
 
 from src.output.analysis import analyse, REGIONS, REGION_LABELS   # noqa: E402
 from src.output.brain_map import brain_map_svg                    # noqa: E402
-from src.output.pipeline_trace import (                           # noqa: E402
-    STATUS_META, ACTIVE, SKIPPED, FALLBACK, FAILED,
-)
+from src.output.pipeline_trace import ACTIVE, FALLBACK             # noqa: E402
 from src.output import theme                                      # noqa: E402
 from src.output.theme import (                                    # noqa: E402
     LAMP, region_color, region_text_color, rgba,
@@ -113,26 +106,6 @@ REGION_META = {
     "basal"       : ("BAS", "Repetitiveness",        "basal ganglia · low is better"),
 }
 
-EXAMPLES = {
-    "Original & vivid":
-        "A pill that lets you pick what you dream about, so you rehearse a "
-        "skill all night and wake up better at it.",
-    "Solid but derivative":
-        "A food delivery app that uses AI and blockchain to give customers a "
-        "seamless next-generation dining experience.",
-    "Concrete mechanism":
-        "Warehouse pickers wear a wrist band that buzzes when they reach for "
-        "the wrong bin. It reads the shelf tag over UWB, so it works without "
-        "line of sight and cuts mispicks before they happen.",
-}
-
-GROUP_ORDER = [
-    ("env",     "Environment"),
-    ("encode",  "Encoders"),
-    ("fuse",    "Fusion"),
-    ("score",   "Scoring"),
-    ("explain", "Explanation"),
-]
 
 
 # ════════════════════════════════════════════════════════════
@@ -145,7 +118,6 @@ def eyebrow(text: str) -> None:
 
 def status_strip(result: dict) -> None:
     trace  = result["trace"]
-    counts = trace.counts()
     meta   = result.get("summary_meta", {})
     mods   = result.get("modalities", [])
 
@@ -153,9 +125,8 @@ def status_strip(result: dict) -> None:
         ("Grade",       result["grade"]),
         ("Overall",     f"{result['overall']:.1f}"),
         ("Inputs",      " · ".join(mods) or "none"),
-        ("Parts active", f"{counts.get(ACTIVE, 0)} / {len(trace.stages)}"),
-        ("Skipped",     str(counts.get(SKIPPED, 0))),
-        ("Issues",      str(counts.get(FALLBACK, 0) + counts.get(FAILED, 0))),
+        ("Weakest",     REGION_LABELS[result["weakest"]]),
+        ("Strongest",   REGION_LABELS[result["strongest"]]),
         ("Summary by",  meta.get("source", "—")),
         ("Run time",    f"{trace.total_ms() / 1000:.1f}s"),
     ]
@@ -213,102 +184,6 @@ def grade_block(result: dict) -> None:
 </div>""")
 
 
-def signal_chain(trace) -> None:
-    """The pipeline drawn as an instrument signal path with status lamps."""
-    markup = '<div class="chain">'
-    for gk, glabel in GROUP_ORDER:
-        members = [s for s in trace.stages if s.group == gk]
-        if not members:
-            continue
-        lamps = "".join(
-            f'<i class="lamp" style="background:{LAMP.get(s.status, "#3E4C5C")}'
-            f'{";box-shadow:0 0 6px " + LAMP[s.status] if s.status in (ACTIVE, FAILED) else ""}"'
-            f' title="{s.name}: {s.status}"></i>'
-            for s in members
-        )
-        n_on = sum(1 for s in members if s.status in (ACTIVE, FALLBACK))
-        markup += (f'<div class="chain-node"><div class="chain-k">{glabel}</div>'
-                   f'<div class="chain-lamps">{lamps}</div>'
-                   f'<div class="chain-n">{n_on}/{len(members)} on</div></div>')
-    html(markup + "</div>")
-
-
-def stage_cards(trace, status_filter: str) -> None:
-    shown = 0
-    for gk, glabel in GROUP_ORDER:
-        members = [s for s in trace.stages if s.group == gk]
-        if status_filter == "Active only":
-            members = [s for s in members if s.status == ACTIVE]
-        elif status_filter == "Skipped only":
-            members = [s for s in members if s.status == SKIPPED]
-        elif status_filter == "Issues only":
-            members = [s for s in members if s.status in (FALLBACK, FAILED)]
-        if not members:
-            continue
-
-        eyebrow(glabel)
-        for s in members:
-            shown += 1
-            meta   = STATUS_META.get(s.status, STATUS_META[SKIPPED])
-            lamp   = LAMP.get(s.status, "#3E4C5C")
-            child  = " child" if s.parent else ""
-            name   = s.name.replace("└ ", "")
-
-            reason_cls = ("err" if s.status == FAILED else
-                          "warn" if s.status == FALLBACK else "")
-            reason = (f'<div class="stage-reason {reason_cls}">{s.reason}</div>'
-                      if s.reason else "")
-            desc = (f'<div class="stage-desc">{s.description}</div>'
-                    if s.description else "")
-
-            chips = ""
-            for k, v in list(s._detail.items())[:6]:
-                chips += f"<span>{k} <b>{v}</b></span>"
-            for k, v in list(s._metrics.items())[:6]:
-                val = f"{v:.3f}" if isinstance(v, float) else v
-                chips += f"<span>{k} <b>{val}</b></span>"
-            chips = f'<div class="kv">{chips}</div>' if chips else ""
-
-            html(f"""
-<div class="stage{child}">
-  <div class="stage-dot" style="background:{lamp}"></div>
-  <div>
-    <div class="stage-name">{name}</div>{desc}{reason}{chips}
-  </div>
-  <div class="stage-right">
-    <div class="stage-status" style="color:{lamp}">{meta['label']}</div>
-    <div class="stage-ms">{s.duration_ms:.0f} ms</div>
-  </div>
-</div>""")
-
-    if shown == 0:
-        st.caption("No stages match this filter.")
-
-
-def signals_table(trace) -> None:
-    """Every intermediate signal each active part produced."""
-    any_shown = False
-    for s in trace.stages:
-        if not s._signals:
-            continue
-        any_shown = True
-        with st.expander(f"{s.name.replace('└ ', '')} — "
-                         f"{len(s._signals)} signals", expanded=False):
-            rows = ""
-            for k, v in s._signals.items():
-                if isinstance(v, dict):
-                    v = "  ".join(f"{kk}={vv}" for kk, vv in v.items())
-                elif isinstance(v, float):
-                    v = f"{v:.4f}"
-                rows += (f"<tr><td>{k}</td>"
-                         f"<td style='color:var(--ink)'>{v}</td></tr>")
-            html(
-                f'<table class="math"><thead><tr><th>Signal</th>'
-                f'<th>Value</th></tr></thead><tbody>{rows}</tbody></table>')
-    if not any_shown:
-        st.caption("No signals recorded for this run.")
-
-
 def score_math(result: dict) -> None:
     rows = ""
     for t in result.get("overall_terms", []):
@@ -356,20 +231,6 @@ def modality_contributions(result: dict) -> None:
                "renormalised weight in brackets.")
 
 
-def benchmarks(result: dict) -> None:
-    for b in result.get("benchmarks", []):
-        good  = any(tok in b["outcome"] for tok in ("$", "B", "users"))
-        color = theme.AMBER if good else theme.CRIM
-        html(f"""
-<div class="bench">
-  <div class="bench-name">{b['name']}</div>
-  <div class="bench-sim" style="color:{region_text_color('dmn', b['similarity'])}">
-    {b['similarity']:.0f}<s>match</s></div>
-  <div class="bench-tag">{b['tagline']}</div>
-  <div class="bench-out" style="color:{color}">{b['outcome']}</div>
-</div>""")
-
-
 def summary_block(result: dict) -> None:
     meta   = result.get("summary_meta", {})
     live   = meta.get("status") == "active"
@@ -396,112 +257,33 @@ def summary_block(result: dict) -> None:
     html(f'<div class="prose">{md_to_html(result.get("summary", ""))}</div>')
 
 
-def export_payload(result: dict) -> dict:
-    return {
-        "generated_at" : datetime.now().isoformat(timespec="seconds"),
-        "idea"         : result.get("idea_text", ""),
-        "grade"        : result["grade"],
-        "overall"      : result["overall"],
-        "scores"       : result["scores"],
-        "weakest"      : result["weakest"],
-        "strongest"    : result["strongest"],
-        "modalities"   : result.get("modalities", []),
-        "per_modality" : result.get("per_modality", {}),
-        "fusion_weights": result.get("effective_weights", {}),
-        "contributions": result.get("contributions", {}),
-        "overall_terms": result.get("overall_terms", []),
-        "benchmarks"   : result.get("benchmarks", []),
-        "interpretation": result.get("interpretation", ""),
-        "summary"      : result.get("summary", ""),
-        "summary_meta" : result.get("summary_meta", {}),
-        "pipeline"     : result["trace"].as_dict(),
-    }
-
-
-# ════════════════════════════════════════════════════════════
-# SIDEBAR
-# ════════════════════════════════════════════════════════════
-
-def sidebar() -> dict:
-    with st.sidebar:
-        html(
-            '<div style="font-family:var(--cond);font-size:1.3rem;'
-            'font-weight:700;letter-spacing:.1em;text-transform:uppercase;'
-            'color:var(--ink)">Neuro Idea<br>Grader</div>'
-            '<div style="font-family:var(--mono);font-size:.66rem;'
-            'color:var(--ink-mut);margin-top:.35rem;letter-spacing:.04em">'
-            'v3.0 · 6-region activation model</div>'
-        )
-        html("<div style='height:1.3rem'></div>")
-
-        eyebrow("Pipeline")
-        st.caption("Each switch changes which parts run — and shows up in the "
-                   "pipeline report.")
-
-        use_wav2vec2 = st.checkbox(
-            "wav2vec2 speech embeddings", value=False,
-            help="Deep audio model. Slower, and downloads ~360 MB the first "
-                 "time. Off means audio is scored from librosa features only.")
-        use_clip = st.checkbox(
-            "CLIP frame embeddings", value=False,
-            help="Deep video model. Slower, and downloads ~340 MB the first "
-                 "time. Off means video is scored from OpenCV features only.")
-        use_bridge = st.checkbox(
-            "Probe EEG bridge model", value=True,
-            help="Report the trained EEG model's status and metrics.")
-        use_mistral = st.checkbox(
-            "Mistral improvement summary", value=True,
-            help="Off falls back to deterministic rule-based tips — no API "
-                 "call, no key needed.")
-
-        html("<div style='height:.8rem'></div>")
-        eyebrow("Regions")
-        for key in REGIONS:
-            code, label, sub = REGION_META[key]
-            c = theme.CYAN if key == "basal" else theme.AMBER
-            html(
-                f'<div style="display:flex;gap:.6rem;align-items:baseline;'
-                f'padding:.2rem 0;font-size:.78rem">'
-                f'<span class="num" style="color:{c};font-weight:600;'
-                f'font-size:.72rem;width:30px">{code}</span>'
-                f'<span style="color:var(--ink-dim)">{label}</span></div>')
-
-        html("<div style='height:1rem'></div>")
-        if st.session_state.get("history"):
-            eyebrow("This session")
-            for h in reversed(st.session_state["history"][-6:]):
-                html(
-                    f'<div style="font-family:var(--mono);font-size:.7rem;'
-                    f'color:var(--ink-mut);padding:.15rem 0">'
-                    f'<span style="color:{region_text_color("dmn", h["overall"])}">'
-                    f'{h["grade"]:<2}</span> {h["overall"]:>5.1f}  '
-                    f'{h["idea"][:26]}…</div>')
-
-    return {
-        "use_wav2vec2": use_wav2vec2,
-        "use_clip"    : use_clip,
-        "use_bridge"  : use_bridge,
-        "use_mistral" : use_mistral,
-    }
-
-
 # ════════════════════════════════════════════════════════════
 # MAIN
 # ════════════════════════════════════════════════════════════
 
+# No sidebar — every run probes the full pipeline (bridge model, Mistral)
+# and encodes any media the user attaches. wav2vec2/CLIP stay off by
+# default since they are slow multi-hundred-MB downloads on first use.
+DEFAULT_OPTS = {
+    "use_wav2vec2": False,
+    "use_clip"    : False,
+    "use_bridge"  : True,
+    "use_mistral" : True,
+}
+
+
 def main() -> None:
-    st.session_state.setdefault("history", [])
     st.session_state.setdefault("idea_text", "")
     st.session_state.setdefault("result", None)
 
-    opts = sidebar()
+    opts = DEFAULT_OPTS
 
     html("""
 <div class="masthead">
   <div>
     <h1>Neuro Idea Grader</h1>
     <div class="sub">Which brain regions does your idea light up
-      <span class="rule-tick">—</span> and which parts of the pipeline ran</div>
+      <span class="rule-tick">—</span> and where to put the work next</div>
   </div>
 </div>""")
 
@@ -517,12 +299,6 @@ def main() -> None:
                         "the problem is, how it works, and who it is for — the "
                         "encoder reads mechanism and specificity, not adjectives.",
         )
-        ex_cols = st.columns(len(EXAMPLES))
-        for (name, text), col in zip(EXAMPLES.items(), ex_cols):
-            with col:
-                if st.button(name, use_container_width=True, key=f"ex_{name}"):
-                    st.session_state["idea_text"] = text
-                    st.rerun()
 
     with col_media:
         eyebrow("Optional inputs")
@@ -538,7 +314,7 @@ def main() -> None:
                     disabled=not idea_text.strip())
 
     if not idea_text.strip() and st.session_state["result"] is None:
-        st.info("Enter an idea above, or load one of the examples, to start.")
+        st.info("Enter an idea above to start.")
         return
 
     # ── Run ──────────────────────────────────────────────────
@@ -581,10 +357,6 @@ def main() -> None:
         status.update(label="Pipeline finished", state="complete",
                       expanded=False)
         st.session_state["result"] = result
-        st.session_state["history"].append({
-            "grade": result["grade"], "overall": result["overall"],
-            "idea": idea_text,
-        })
 
     result = st.session_state["result"]
     if result is None:
@@ -593,12 +365,6 @@ def main() -> None:
     # ── Results ──────────────────────────────────────────────
     html("<div style='height:1.4rem'></div>")
     status_strip(result)
-
-    problems = result["trace"].problems()
-    if problems:
-        names = ", ".join(p.name.replace("└ ", "") for p in problems)
-        st.warning(f"{len(problems)} part(s) did not run at full strength: "
-                   f"{names}. See the Pipeline tab for the reason.")
 
     col_map, col_read = st.columns([1, 1.15], gap="large")
     with col_map:
@@ -611,31 +377,7 @@ def main() -> None:
 
     html("<div style='height:1.6rem'></div>")
 
-    tab_pipe, tab_score, tab_bench, tab_sum, tab_raw = st.tabs([
-        "Pipeline", "Score breakdown", "Nearest ideas",
-        "How to improve", "Raw report",
-    ])
-
-    with tab_pipe:
-        eyebrow("Signal path")
-        signal_chain(result["trace"])
-        st.caption("Each lamp is one part of the pipeline. Green ran, amber "
-                   "ran degraded, grey was skipped, red failed.")
-
-        html("<div style='height:1rem'></div>")
-        left, right = st.columns([1, 2.4], gap="large")
-        with left:
-            status_filter = st.radio(
-                "Show", ["Everything", "Active only", "Skipped only",
-                         "Issues only"], key="stage_filter")
-        with right:
-            stage_cards(result["trace"], status_filter)
-
-        html("<div style='height:1rem'></div>")
-        eyebrow("Measured signals")
-        st.caption("The raw features each active part produced, before they "
-                   "were turned into region scores.")
-        signals_table(result["trace"])
+    tab_score, tab_sum = st.tabs(["Score breakdown", "How to improve"])
 
     with tab_score:
         c1, c2 = st.columns([1, 1], gap="large")
@@ -649,26 +391,9 @@ def main() -> None:
         eyebrow("Reading")
         html(f'<div class="prose">{result["interpretation"]}</div>')
 
-    with tab_bench:
-        eyebrow("Closest known profiles")
-        st.caption("Nearest ideas by Euclidean distance across all six region "
-                   "scores. Matching a success is not a prediction of one.")
-        benchmarks(result)
-
     with tab_sum:
         eyebrow("Where to put the work")
         summary_block(result)
-
-    with tab_raw:
-        eyebrow("Full report")
-        payload = export_payload(result)
-        st.download_button(
-            "Download report as JSON",
-            data=json.dumps(payload, indent=2),
-            file_name=f"neuro-report-{datetime.now():%Y%m%d-%H%M%S}.json",
-            mime="application/json",
-        )
-        st.code(json.dumps(payload, indent=2), language="json")
 
 
 if __name__ == "__main__":

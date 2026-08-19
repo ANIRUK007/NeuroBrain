@@ -22,62 +22,70 @@ from src.output.theme import (
     region_color, region_text_color, rgba, INK_MUT, RULE_HI,
 )
 
-# key, code, cx, cy, rx, ry — lateral view, anterior (frontal pole) left
+# key, code, cx, cy, rx, ry — lateral view, anterior (frontal pole) left.
+# Sites sit inside the two-lobe contour below: five in the main mass
+# (frontal → parietal → occipital), Hippocampus down in the temporal lobe.
 REGION_SITES = [
-    ("ecn",         "ECN", 158, 130, 46, 31),
-    ("dmn",         "DMN", 256,  92, 52, 31),
-    ("san",         "SAN", 250, 176, 39, 26),
-    ("basal",       "BAS", 176, 194, 37, 24),
-    ("striatum",    "STR", 242, 234, 39, 24),
-    ("hippocampus", "HIP", 318, 232, 40, 24),
+    ("ecn",         "ECN", 150, 108, 42, 28),
+    ("dmn",         "DMN", 268,  76, 50, 27),
+    ("san",         "SAN", 224, 158, 36, 24),
+    ("basal",       "BAS", 300, 152, 34, 22),
+    ("striatum",    "STR", 340, 190, 34, 22),
+    ("hippocampus", "HIP", 195, 248, 38, 22),
 ]
 
-# Cortical silhouette: frontal pole left, occipital right, with the
-# temporal lobe read as the bulge along the inferior margin. The Sylvian
-# fissure is drawn as an internal line rather than cut into the
-# outline — at this size a notch reads as damage, a line reads as a brain.
+# Cortical silhouette, lateral view: rounded frontal pole, arching over a
+# high vertex to a tapered occipital point, then the *Sylvian fissure* —
+# a real concave notch, not a decorative line — separating the main mass
+# from a distinct temporal lobe that bulges below and swings back to the
+# frontal pole along the orbital undersurface. Two convex lobes and one
+# concave join between them is what makes a silhouette read as a brain
+# instead of an egg.
 CORTEX = (
-    "M 96 182 "
-    "C 92 122, 132 68, 196 58 "
-    "C 262 46, 336 62, 374 106 "
-    "C 406 144, 410 196, 388 226 "
-    "C 368 252, 336 264, 306 262 "
-    "C 288 282, 252 292, 216 282 "
-    "C 172 268, 132 236, 110 206 "
-    "C 100 196, 94 190, 96 182 Z"
+    "M 82 176 "
+    "C 66 118, 128 54, 228 42 "
+    "C 316 34, 396 78, 418 146 "
+    "C 430 184, 414 220, 380 240 "
+    "C 350 258, 310 262, 278 254 "
+    "C 262 250, 250 232, 232 222 "
+    "C 214 212, 196 224, 188 246 "
+    "C 180 268, 158 286, 130 282 "
+    "C 104 278, 88 258, 88 232 "
+    "C 88 216, 96 204, 108 196 "
+    "C 92 190, 82 184, 82 176 Z"
 )
 
 CEREBELLUM = (
-    "M 302 260 "
-    "C 340 254, 378 268, 380 296 "
-    "C 382 320, 350 334, 320 328 "
-    "C 296 322, 288 292, 300 268 Z"
+    "M 316 214 "
+    "C 362 202, 408 222, 412 258 "
+    "C 415 288, 382 308, 346 300 "
+    "C 314 292, 296 250, 316 214 Z"
 )
 
 BRAINSTEM = (
-    "M 258 276 "
-    "C 256 302, 262 324, 272 340 "
-    "L 296 332 "
-    "C 284 316, 278 296, 280 272 Z"
+    "M 292 250 "
+    "C 288 278, 292 302, 300 320 "
+    "L 322 312 "
+    "C 312 294, 308 272, 312 246 Z"
 )
 
-# The Sylvian fissure gets more presence than the rest — it is the
-# landmark that makes the lobes legible.
-SYLVIAN = "M 122 202 C 180 220, 244 226, 306 212"
+# The Sylvian fissure is already cut into the outline above; this traces
+# just inside it so the landmark reads clearly even at small sizes.
+SYLVIAN = "M 128 200 C 160 212, 196 216, 228 218"
 
 SULCI = [
-    "M 244 60  C 256 106, 248 148, 226 176",   # central sulcus
-    "M 152 74  C 174 108, 178 148, 162 178",
-    "M 314 68  C 330 110, 322 152, 292 176",
-    "M 372 112 C 390 148, 382 188, 350 208",
-    "M 200 250 C 244 264, 288 262, 320 248",
+    "M 260 56  C 270 96, 262 132, 240 156",     # central sulcus
+    "M 170 66  C 188 96, 190 130, 172 154",
+    "M 330 62  C 344 100, 336 138, 308 160",
+    "M 392 108 C 406 140, 398 176, 370 196",
+    "M 130 244 C 156 260, 186 264, 210 254",    # temporal lobe sulcus
 ]
 
 # Cerebellar folia
 FOLIA = [
-    "M 304 276 C 330 270, 356 274, 374 286",
-    "M 300 292 C 328 286, 356 290, 378 300",
-    "M 304 308 C 330 304, 352 308, 370 314",
+    "M 330 240 C 356 234, 382 238, 400 248",
+    "M 326 254 C 354 248, 382 252, 402 260",
+    "M 328 268 C 354 264, 376 266, 394 272",
 ]
 
 
@@ -134,7 +142,7 @@ def brain_map_svg(scores: dict) -> str:
     )
 
     return f"""
-<svg viewBox="40 26 400 374" xmlns="http://www.w3.org/2000/svg"
+<svg viewBox="26 16 430 340" xmlns="http://www.w3.org/2000/svg"
      role="img" aria-label="Lateral brain activation map"
      style="width:100%;height:auto;display:block">
   <defs>
@@ -158,22 +166,19 @@ def brain_map_svg(scores: dict) -> str:
   {''.join(labels)}
 
   <!-- Orientation ticks -->
-  <text x="62" y="176" text-anchor="middle" font-family="IBM Plex Mono, monospace"
+  <text x="50" y="176" text-anchor="middle" font-family="IBM Plex Mono, monospace"
         font-size="8.5" letter-spacing="1.5" fill="{INK_MUT}">ANT</text>
-  <text x="430" y="176" text-anchor="middle" font-family="IBM Plex Mono, monospace"
+  <text x="440" y="176" text-anchor="middle" font-family="IBM Plex Mono, monospace"
         font-size="8.5" letter-spacing="1.5" fill="{INK_MUT}">POST</text>
-  <path d="M 78 172 L 96 172" stroke="{RULE_HI}" stroke-width="1"/>
-  <path d="M 386 172 L 412 172" stroke="{RULE_HI}" stroke-width="1"/>
+  <path d="M 66 172 L 80 172" stroke="{RULE_HI}" stroke-width="1"/>
+  <path d="M 420 172 L 434 172" stroke="{RULE_HI}" stroke-width="1"/>
 
   <!-- Intensity key -->
-  <rect x="150" y="368" width="180" height="7" rx="1" fill="url(#keyRamp)"/>
-  <rect x="150" y="368" width="180" height="7" rx="1" fill="none"
+  <rect x="150" y="336" width="180" height="7" rx="1" fill="url(#keyRamp)"/>
+  <rect x="150" y="336" width="180" height="7" rx="1" fill="none"
         stroke="rgba(255,255,255,.16)"/>
-  <text x="144" y="375" text-anchor="end" font-family="IBM Plex Mono, monospace"
+  <text x="144" y="343" text-anchor="end" font-family="IBM Plex Mono, monospace"
         font-size="8.5" fill="{INK_MUT}">0</text>
-  <text x="336" y="375" font-family="IBM Plex Mono, monospace"
+  <text x="336" y="343" font-family="IBM Plex Mono, monospace"
         font-size="8.5" fill="{INK_MUT}">100</text>
-  <text x="240" y="391" text-anchor="middle"
-        font-family="IBM Plex Sans Condensed, sans-serif"
-        font-size="8" letter-spacing="2.2" fill="{INK_MUT}">ACTIVATION</text>
 </svg>"""
