@@ -1,39 +1,54 @@
-torch==2.1.0+cu118
-torchvision==0.16.0+cu118
-torchaudio==2.1.0+cu118
---extra-index-url https://download.pytorch.org/whl/cu118
+# ══════════════════════════════════════════════
+#  Neuro Idea Grader — runtime dependencies
+#
+#  CPU by default. The previous pin (torch==2.1.0+cu118 with the CUDA
+#  extra-index) could not install on any CPU-only host, which ruled out
+#  Streamlit Cloud, Render, Fly and Hugging Face Spaces. The stock PyPI
+#  torch wheel runs fine on CPU and on CUDA hosts alike.
+#
+#  For an explicit CUDA 11.8 build instead:
+#    pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu118
+#
+#  Versions below are the ones this app was tested against.
+# ══════════════════════════════════════════════
 
-numpy==1.24.4
-pandas==2.1.4
-scipy==1.11.4
-scikit-learn==1.3.2
-matplotlib==3.8.2
-seaborn==0.13.0
-plotly==5.18.0
-tqdm==4.66.1
-requests==2.31.0
-pyyaml==6.0.1
-python-dotenv==1.0.0
-h5py==3.10.0
-kaggle==1.6.3
+# ── Core numerics ────────────────────────────────────────────
+torch==2.13.0
+numpy==2.5.2
+pandas==3.0.5
+scipy==1.18.0
+scikit-learn==1.9.0
 
-# Mistral AI SDK v1+ (official docs: from mistralai import Mistral)
-mistralai>=1.0.0
+# ── Text encoder ─────────────────────────────────────────────
+sentence-transformers==5.7.0
+transformers==5.15.0
+tokenizers==0.22.2
+safetensors==0.8.0
+huggingface-hub==1.27.0
+ftfy==6.3.1
 
-sentence-transformers==2.3.1
-transformers==4.36.2
-tokenizers==0.15.0
+# ── Audio encoder ────────────────────────────────────────────
+librosa==1.0.0
+soundfile==0.14.0
 
-librosa==0.10.1
-soundfile==0.12.1
-audioread==3.0.1
+# ── Video encoder ────────────────────────────────────────────
+# headless: no system GUI libs, which is what container hosts have.
+opencv-python-headless==5.0.0.93
+Pillow==12.3.0
 
-opencv-python-headless==4.8.1.78
-Pillow==10.1.0
-ftfy==6.1.3
+# ── LLM summary ──────────────────────────────────────────────
+# SDK v2 moved the client to `mistralai.client`; src/output/mistral_summary.py
+# imports across both layouts, so v1 also works.
+mistralai==2.9.3
 
-streamlit==1.29.0
+# ── App ──────────────────────────────────────────────────────
+streamlit==1.61.1
+plotly==6.9.0
+markdown-it-py==4.2.0
+python-dotenv==1.2.2
+pyyaml==6.0.3
+tqdm==4.70.0
+requests==2.34.2
 
-jupyter==1.0.0
-ipykernel==6.27.1
-ipywidgets==8.1.1
+# ── Data download (only needed to retrain from Kaggle) ───────
+# kaggle==1.6.3

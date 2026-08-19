@@ -224,6 +224,20 @@ class TextEncoder:
         hipp = self._hippocampus(idea_text, emb)
         bas  = self._basal(idea_text, emb)
 
+        # Raw linguistic/semantic signals behind the 6 scores, surfaced so the
+        # activation report can show *why* each region scored what it did.
+        signals = {
+            "word_count"          : len(idea_text.split()),
+            "sentence_count"      : len([s for s in re.split(r'[.!?]', idea_text) if s.strip()]),
+            "mean_seed_similarity": float(np.mean(self.seed_embs @ emb)),
+            "max_seed_similarity" : float(np.max(self.seed_embs @ emb)),
+            "logic_word_density"  : _word_density(idea_text, LOGIC_WORDS),
+            "desire_word_density" : _word_density(idea_text, DESIRE_WORDS),
+            "narrative_density"   : _word_density(idea_text, NARRATIVE_WORDS),
+            "cliche_density"      : _word_density(idea_text, CLICHE_WORDS),
+            "emphasis_marks"      : idea_text.count("!") + idea_text.count("?"),
+        }
+
         # Weighted overall — Striatum+SAN carry most weight per neuroforecasting lit
         # Basal is inverted (low repetitiveness = good)
         overall = float(np.clip(
@@ -246,6 +260,9 @@ class TextEncoder:
             "overall"     : round(overall, 1),
             "grade"       : _score_to_grade(overall),
             "embedding"   : emb,
+            "signals"     : signals,
+            "model"       : "all-MiniLM-L6-v2",
+            "device"      : self._device,
         }
 
     def encode_batch(self, texts: list) -> list:
